@@ -664,10 +664,13 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&
 const money=x=>'$'+Number(x||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const htg=(x,r)=>'HTG '+Number((x||0)*(r||1)).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const localISODate=(date=new Date())=>{const y=date.getFullYear(),m=String(date.getMonth()+1).padStart(2,'0'),d=String(date.getDate()).padStart(2,'0');return `${y}-${m}-${d}`};
-const today=()=>localISODate();
+const today=()=>{try{const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Port-au-Prince',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());const v={};parts.forEach(x=>v[x.type]=x.value);return `${v.year}-${v.month}-${v.day}`}catch(e){return localISODate()}};
 const addDays=(d,n)=>{const x=new Date((/^\d{4}-\d{2}-\d{2}$/.test(String(d))?d+'T12:00:00':d));if(Number.isNaN(x.getTime()))return today();x.setDate(x.getDate()+Number(n||0));return localISODate(x)};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-const fmtDate=d=>{if(!d)return '';const dt=new Date(d);if(isNaN(dt))return d;return dt.toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric'})};
+const fmtDate=d=>{if(!d)return '';const m=String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/);const dt=m?new Date(Number(m[1]),Number(m[2])-1,Number(m[3]),12):new Date(d);if(isNaN(dt))return d;return dt.toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric',timeZone:'America/Port-au-Prince'})};
+const invoiceBalance=i=>Math.max(0,Number(i?.balanceZeroOverride)?0:(Number(i?.total)||0)-(Number(i?.paid)||0)-(Number(i?.laborAdvanceAmount)||0));
+// Montan manyèl ki dwe parèt sou fakti a lè itilizatè a ajiste balans lan a zewo.
+const invoiceDisplayPaid=i=>{const manual=(Number(i?.firstInstallmentAmount)||0)+(Number(i?.secondInstallmentAmount)||0);return i?.balanceZeroOverride&&manual>0?manual:(Number(i?.paid)||0)};
 const now=()=>new Date().toISOString();
 function togglePass(id,btn){
   const el=$(id);if(!el)return;
@@ -1207,7 +1210,7 @@ function renderClients(){
   const q=($('cq').value||'').toLowerCase();
   const rows=activeClients().filter(c=>(c.name+' '+(c.phone||'')).toLowerCase().includes(q)).map(c=>{
     const invs=active(D.invoices).filter(i=>i.client===c.name);
-    const t=invs.reduce((s,i)=>s+i.total,0),d=invs.reduce((s,i)=>s+(i.total-i.paid),0);
+    const t=invs.reduce((s,i)=>s+i.total,0),d=invs.reduce((s,i)=>s+invoiceBalance(i),0);
     const r=c.discountRate||0;
     const badge=r>=20?`<span class="badge vip">${r}% VIP</span>`:r>=10?`<span class="badge fidele">${r}%</span>`:r>0?`<span class="badge occas">${r}%</span>`:'—';
     const editBtn=can('edit','clients')?`<button onclick="clientForm('${c.id}')">✏️</button>`:`<button class="locked">🔒</button>`;
@@ -1563,12 +1566,12 @@ function renderInvoices(){
   const q=($('iq').value||'').toLowerCase(),st=$('ist').value;
   const list=active(D.invoices).filter(i=>(!st||i.status===st)&&((i.no+' '+i.client+' '+i.vendor).toLowerCase().includes(q))).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   $('itb').innerHTML=list.map(i=>{
-    const bal=i.total-i.paid-(Number(i.laborAdvanceAmount)||0);
+    const bal=invoiceBalance(i);
     const payBtn=bal>0&&can('create','payments')?`<button class="pay" onclick="quickPay('${i.id}')" title="Encaisser">💰</button>`:'';
     const refundBtn=can('create','refunds')?`<button class="refund" onclick="newRefund('${i.id}')" title="Remboursement">↩️</button>`:'';
     const editBtn=can('edit','invoices')?`<button class="edit" onclick="editInvoice('${i.id}')" title="Modifier">✏️</button>`:'';
     const delBtn=can('delete','invoices')?`<button class="del" onclick="deleteInvoice('${i.id}')">🗑️</button>`:`<button class="locked" onclick="requestDelete('invoices','${i.id}','${esc(i.no)}')">🔒</button>`;
-    return `<tr><td><b>${esc(i.no)}</b></td><td>${fmtDate(i.date)}</td><td>${esc(i.client)}</td><td>${esc(i.vendor)}</td><td class="num">${money(i.total)}</td><td class="num"><b style="color:var(--ok)">${money(i.paid)}</b></td><td class="num">${bal>0?`<b style="color:var(--err)">${money(bal)}</b>`:money(0)}</td><td>${statusBadge(i.status)}</td><td class="row-actions">${editBtn}${payBtn}${refundBtn}<button class="share" onclick="shareDoc('FACTURE','${i.id}','invoices')">📤</button><button onclick="openPrintOptions('FACTURE','${i.id}','invoices')">🖨️</button>${delBtn}</td></tr>`;
+    return `<tr><td><b>${esc(i.no)}</b></td><td>${fmtDate(i.date)}</td><td>${esc(i.client)}</td><td>${esc(i.vendor)}</td><td class="num">${money(i.total)}</td><td class="num"><b style="color:var(--ok)">${money(invoiceDisplayPaid(i))}</b></td><td class="num">${bal>0?`<b style="color:var(--err)">${money(bal)}</b>`:money(0)}</td><td>${i.balanceZeroOverride?'<span class="badge paid">PAYÉ</span>':statusBadge(i.status)}</td><td class="row-actions">${editBtn}${payBtn}${refundBtn}<button class="share" onclick="shareDoc('FACTURE','${i.id}','invoices')">📤</button><button onclick="openPrintOptions('FACTURE','${i.id}','invoices')">🖨️</button>${delBtn}</td></tr>`;
   }).join('')||'<tr><td colspan="9" class="muted" style="text-align:center;padding:24px">Aucune facture.</td></tr>';
   const addBtn=document.querySelector('#invoices .panel-head .btn.p');
   if(addBtn)addBtn.style.display=can('create','invoices')?'inline-flex':'none';
@@ -1589,12 +1592,18 @@ function invoiceModal(id){
   // NOUVO: Avance Main d'oeuvre
   const laborAdvDescVal = e ? (e.laborAdvanceDesc || '') : '';
   const laborAdvAmountVal = e ? (e.laborAdvanceAmount || '') : '';
+  const firstInstallmentDesc = e ? (e.firstInstallmentDesc || '') : '';
+  const firstInstallmentAmount = e ? (e.firstInstallmentAmount ?? '') : '';
+  const secondInstallmentDesc = e ? (e.secondInstallmentDesc || '') : '';
+  const secondInstallmentAmount = e ? (e.secondInstallmentAmount ?? '') : '';
+  const balanceZeroOverride = !!(e && e.balanceZeroOverride);
+  const paymentReference = e ? (e.paymentReference || '') : '';
 
   modal(`<h2>${e?'✏️ Modifier facture '+e.no:'Nouvelle facture'}</h2>
     <div class="form">
       <div><label>Client</label><select id="ic" onchange="applyClientDiscount()">${activeClients().map(c=>`<option value="${c.id}" ${c.name===clientName?'selected':''}>${esc(c.name)}${(c.discountRate||0)>0?' — rabais '+c.discountRate+'%':''}</option>`).join('')}</select></div>
-      <div><label>Date</label><input id="idate" type="date" value="${e?e.date:t}"></div>
-      <div><label>Échéance</label><input id="idue" type="date" value="${e?e.dueDate:addDays(t,30)}"></div>
+      <div><label>Date</label><input id="idate" type="date" value="${e && /^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:t}" required></div>
+      <div><label>Échéance</label><input id="idue" type="date" value="${e && /^\d{4}-\d{2}-\d{2}$/.test(e.dueDate||'')?e.dueDate:addDays(t,30)}"></div>
       <div><label>Vendeur</label><input id="iv" value="${esc(e?e.vendor:U.name)}"></div>
     </div>
     <hr><h3>Articles</h3>
@@ -1605,9 +1614,26 @@ function invoiceModal(id){
       <div><label>Remise (USD)</label><input id="discount" type="number" step="0.01" min="0" value="${discVal}"></div>
       <div><label>Taxe (%)</label><input id="taxRate" type="number" step="0.01" min="0" value="${taxVal}"></div>
       <div><label>Payé (USD)</label><input id="paid" type="number" step="0.01" min="0" value="${paidVal}"></div>
-      <div><label>Méthode</label><select id="method"><option ${e&&e.method==='Cash'?'selected':''}>Cash</option><option ${e&&e.method==='Virement'?'selected':''}>Virement</option><option ${e&&e.method==='Carte'?'selected':''}>Carte</option><option ${e&&e.method==='MonCash'?'selected':''}>MonCash</option><option ${e&&e.method==='NatCash'?'selected':''}>NatCash</option></select></div>
+      <div><label>Méthode de paiement</label><select id="method"><option ${(!e||e.method==='Cash')?'selected':''}>Cash</option><option ${e&&e.method==='Chèque'?'selected':''}>Chèque</option><option ${e&&e.method==='Virement'?'selected':''}>Virement</option><option ${e&&e.method==='Carte'?'selected':''}>Carte</option><option ${e&&e.method==='MonCash'?'selected':''}>MonCash</option><option ${e&&e.method==='NatCash'?'selected':''}>NatCash</option></select></div>
+      <div><label>Référence du paiement (facultatif)</label><input id="paymentReference" value="${esc(paymentReference)}" placeholder="N° chèque / transaction"></div>
     </div>
     
+    <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:14px;margin-top:16px">
+      <h3 style="color:#1d4ed8;margin-bottom:8px;font-size:14px">🧾 Versements à mentionner sur la facture</h3>
+      <p class="muted" style="margin:0 0 8px">Les montants saisis apparaissent sur la facture sans modifier le calcul du solde.</p>
+      <div class="form">
+        <div><label>1er versement — description</label><input id="firstInstallmentDesc" value="${esc(firstInstallmentDesc)}" placeholder="Ex. 1er versement par chèque"></div>
+        <div><label>Montant (USD)</label><input id="firstInstallmentAmount" type="number" step="0.01" min="0" value="${firstInstallmentAmount}"></div>
+        <div><label>2ème versement — description</label><input id="secondInstallmentDesc" value="${esc(secondInstallmentDesc)}" placeholder="Ex. 2ème versement"></div>
+        <div><label>Montant (USD)</label><input id="secondInstallmentAmount" type="number" step="0.01" min="0" value="${secondInstallmentAmount}"></div>
+      </div>
+      <label style="display:flex;align-items:center;gap:9px;text-transform:none;letter-spacing:0;font-size:13px;margin-top:14px">
+        <input id="balanceZeroOverride" type="checkbox" style="width:18px;height:18px;margin:0" ${balanceZeroOverride?'checked':''}>
+        Afficher le solde à 0,00 $ pour cette facture (ajustement manuel)
+      </label>
+      <p class="muted" style="margin:5px 0 0">À cocher uniquement si vous souhaitez afficher un solde nul pour ce client. Aucun paiement fictif ne sera créé.</p>
+    </div>
+
     <!-- NOUVO SEKSYON POU AVANS MAIN D'ŒUVRE -->
     <div style="background:#fff7ed;border:1px dashed #fed7aa;border-radius:10px;padding:14px;margin-top:16px">
       <h3 style="color:#c65b20;margin-bottom:10px;font-size:14px">🔧 Avance Main d'œuvre (Hors Facture)</h3>
@@ -1622,6 +1648,8 @@ function invoiceModal(id){
     <div class="actions"><button class="btn p" onclick="saveInvoice('${id||''}')">${e?'💾 Enregistrer':'Créer la facture'}</button><button class="btn l" onclick="closeModal()">Annuler</button></div>`);
   if(e&&e.items&&e.items.length)e.items.forEach(it=>addItem(it));
   else addItem();
+  if(!$('idate').value)$('idate').value=t;
+  if(!$('idue').value)$('idue').value=addDays($('idate').value||t,30);
   setTimeout(()=>applyClientDiscount(true),200);
 }
 function addItem(data){
@@ -1749,17 +1777,22 @@ function saveInvoice(id){
   // NOUVO: Rekipere valè Avans Main d'oeuvre
   const laborAdvDesc = $('laborAdvDesc').value.trim();
   const laborAdvAmount = Math.max(0, parseFloat($('laborAdvAmount').value) || 0);
+  const firstInstallmentDesc=$('firstInstallmentDesc').value.trim();
+  const firstInstallmentAmount=Math.max(0,parseFloat($('firstInstallmentAmount').value)||0);
+  const secondInstallmentDesc=$('secondInstallmentDesc').value.trim();
+  const secondInstallmentAmount=Math.max(0,parseFloat($('secondInstallmentAmount').value)||0);
+  const balanceZeroOverride=$('balanceZeroOverride').checked;
 
   if(id){
     const inv=invBefore;
     (inv.items||[]).forEach(it=>{const p=D.products.find(x=>x.code===it.code);if(p)p.stock+=it.qty});
     for(const pid in used){const p=D.products.find(x=>x.id===pid);if(p)p.stock=Math.max(0,p.stock-used[pid])}
-    Object.assign(inv,{date:$('idate').value||today(),dueDate:$('idue').value||addDays(today(),30),client:c.name,clientPhone:c.phone||'',clientAddress:c.address||'',clientEmail:c.email||'',vendor:$('iv').value.trim()||U.name,items,subtotal:sub,discount:disc,taxRate:tax,taxAmount:ta,total,paid:pay,status,notes:$('invNotes').value.trim(),laborAdvanceDesc:laborAdvDesc,laborAdvanceAmount:laborAdvAmount,_updatedAt:now()});
+    Object.assign(inv,{date:$('idate').value||today(),dueDate:$('idue').value||addDays(today(),30),client:c.name,clientPhone:c.phone||'',clientAddress:c.address||'',clientEmail:c.email||'',vendor:$('iv').value.trim()||U.name,items,subtotal:sub,discount:disc,taxRate:tax,taxAmount:ta,total,paid:pay,status:(balanceZeroOverride?'PAID':status),notes:$('invNotes').value.trim(),method:$('method').value,paymentReference:$('paymentReference').value.trim(),laborAdvanceDesc:laborAdvDesc,laborAdvanceAmount:laborAdvAmount,firstInstallmentDesc,firstInstallmentAmount,secondInstallmentDesc,secondInstallmentAmount,balanceZeroOverride,_updatedAt:now()});
     log('Modification facture',inv.no+' — '+money(total),inv.vendor);
     toast('Facture '+inv.no+' modifiée','success');save();closeModal();
     printDoc('FACTURE',inv.id,'invoices');
   } else {
-    const inv={id:uid(),_updatedAt:now(),no:nextNo('INV',D.invoices),date:$('idate').value||today(),dueDate:$('idue').value||addDays(today(),30),client:c.name,clientPhone:c.phone||'',clientAddress:c.address||'',clientEmail:c.email||'',vendor:$('iv').value.trim()||U.name,user:U.u,items,subtotal:sub,discount:disc,taxRate:tax,taxAmount:ta,total,paid:pay,status,rate:D.rate,notes:$('invNotes').value.trim(),laborAdvanceDesc:laborAdvDesc,laborAdvanceAmount:laborAdvAmount};
+    const inv={id:uid(),_updatedAt:now(),no:nextNo('INV',D.invoices),date:$('idate').value||today(),dueDate:$('idue').value||addDays(today(),30),client:c.name,clientPhone:c.phone||'',clientAddress:c.address||'',clientEmail:c.email||'',vendor:$('iv').value.trim()||U.name,user:U.u,items,subtotal:sub,discount:disc,taxRate:tax,taxAmount:ta,total,paid:pay,status:(balanceZeroOverride?'PAID':status),rate:D.rate,notes:$('invNotes').value.trim(),method:$('method').value,paymentReference:$('paymentReference').value.trim(),laborAdvanceDesc:laborAdvDesc,laborAdvanceAmount:laborAdvAmount,firstInstallmentDesc,firstInstallmentAmount,secondInstallmentDesc,secondInstallmentAmount,balanceZeroOverride};
     D.invoices.push(inv);
     for(const pid in used){const p=D.products.find(x=>x.id===pid);if(p)p.stock=Math.max(0,p.stock-used[pid])}
     if(pay>0)D.payments.push({id:uid(),_updatedAt:now(),date:inv.date,invoice:inv.no,client:c.name,amount:pay,method:$('method').value,user:U.u});
@@ -1786,22 +1819,22 @@ function renderPayments(){
 }
 function payForm(){
   if(!can('create','payments'))return toast('Permission refusée','error');
-  const open=active(D.invoices).filter(i=>(i.total-i.paid-(Number(i.laborAdvanceAmount)||0))>0);
+  const open=active(D.invoices).filter(i=>(invoiceBalance(i))>0);
   if(!open.length)return toast('Aucune facture avec solde','warn');
   modal(`<h2>Nouveau paiement</h2><label>Facture</label>
-    <select id="pi" onchange="syncPayAmount()">${open.map(i=>`<option value="${i.id}">${esc(i.no)} — ${esc(i.client)} — solde ${money(i.total-i.paid-(Number(i.laborAdvanceAmount)||0))}</option>`).join('')}</select>
+    <select id="pi" onchange="syncPayAmount()">${open.map(i=>`<option value="${i.id}">${esc(i.no)} — ${esc(i.client)} — solde ${money(invoiceBalance(i))}</option>`).join('')}</select>
     <label>Montant USD</label><input id="pa" type="number" step="0.01" min="0" value="${(open[0].total-open[0].paid-(Number(open[0].laborAdvanceAmount)||0)).toFixed(2)}">
     <label>Méthode</label><select id="pm"><option>Cash</option><option>Virement</option><option>Carte</option><option>MonCash</option><option>NatCash</option></select>
     <div class="actions"><button class="btn p" onclick="addPay()">Enregistrer</button><button class="btn l" onclick="closeModal()">Annuler</button></div>`);
 }
 function syncPayAmount(){
   const i=D.invoices.find(x=>x.id===$('pi').value);
-  if(i)$('pa').value=(i.total-i.paid-(Number(i.laborAdvanceAmount)||0)).toFixed(2);
+  if(i)$('pa').value=(invoiceBalance(i)).toFixed(2);
 }
 function addPay(){
   if(!can('create','payments'))return toast('Permission refusée','error');
   const inv=D.invoices.find(x=>x.id===$('pi').value);if(!inv)return;
-  const due=inv.total-inv.paid-(Number(inv.laborAdvanceAmount)||0),amt=Number($('pa').value);
+  const due=invoiceBalance(inv),amt=Number($('pa').value);
   if(!Number.isFinite(amt)||amt<=0)return toast('Le montant doit être supérieur à zéro.','error');
   if(amt>due+0.005)return toast('Le montant dépasse le solde de la facture ('+money(due)+').','error');
   applyPayment(inv,amt,$('pm').value);closeModal();
@@ -1809,7 +1842,7 @@ function addPay(){
 function quickPay(id){
   if(!can('create','payments'))return toast('Permission refusée','error');
   const inv=active(D.invoices).find(x=>x.id===id);if(!inv)return;
-  const bal=inv.total-inv.paid-(Number(inv.laborAdvanceAmount)||0);if(bal<=0)return toast('Déjà payée','warn');
+  const bal=invoiceBalance(inv);if(bal<=0)return toast('Déjà payée','warn');
   modal(`<h2>💰 Encaissement rapide</h2>
     <div style="background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;margin-bottom:6px"><span class="muted">Facture</span><b>${esc(inv.no)}</b></div>
@@ -1823,7 +1856,7 @@ function quickPay(id){
 }
 function confirmQuickPay(id){
   const inv=D.invoices.find(x=>x.id===id);if(!inv)return;
-  const due=inv.total-inv.paid-(Number(inv.laborAdvanceAmount)||0),amt=Number($('qpa').value);
+  const due=invoiceBalance(inv),amt=Number($('qpa').value);
   if(!Number.isFinite(amt)||amt<=0)return toast('Le montant doit être supérieur à zéro.','error');
   if(amt>due+0.005)return toast('Le montant dépasse le solde de la facture ('+money(due)+').','error');
   applyPayment(inv,amt,$('qpm').value);closeModal();
@@ -2133,14 +2166,14 @@ function renderReports(){
   $('rn').textContent=list.length;
   $('rs').textContent=money(gross);
   $('rp').textContent=money(list.reduce((s,i)=>s+i.paid,0));
-  $('rd').textContent=money(list.reduce((s,i)=>s+(i.total-i.paid-(Number(i.laborAdvanceAmount)||0)),0));
+  $('rd').textContent=money(list.reduce((s,i)=>s+(invoiceBalance(i)),0));
   if($('rr'))$('rr').textContent=money(totalRefunds);
   if($('rnet'))$('rnet').textContent=money(gross-totalRefunds);
   if($('rdisc'))$('rdisc').textContent=money(totalDiscounts);
   const vs2=[...new Set(list.map(i=>i.vendor))];
   $('rtb').innerHTML=vs2.map(v=>{
     const z=list.filter(i=>i.vendor===v);
-    return `<tr><td><b>${esc(v)}</b></td><td class="num">${z.length}</td><td class="num">${money(z.reduce((s,i)=>s+i.total,0))}</td><td class="num">${money(z.reduce((s,i)=>s+i.paid,0))}</td><td class="num">${money(z.reduce((s,i)=>s+(i.total-i.paid-(Number(i.laborAdvanceAmount)||0)),0))}</td></tr>`;
+    return `<tr><td><b>${esc(v)}</b></td><td class="num">${z.length}</td><td class="num">${money(z.reduce((s,i)=>s+i.total,0))}</td><td class="num">${money(z.reduce((s,i)=>s+i.paid,0))}</td><td class="num">${money(z.reduce((s,i)=>s+(invoiceBalance(i)),0))}</td></tr>`;
   }).join('')||'<tr><td colspan="5" class="muted" style="text-align:center;padding:24px">Aucune donnée.</td></tr>';
 }
 function clearReportFilters(){if($('rf'))$('rf').value='';if($('rt'))$('rt').value='';if($('rv'))$('rv').value='';renderReports();renderAdvancedReports()}
@@ -2228,8 +2261,8 @@ function buildQrData(obj,kind){
   if(kind!=='REP'){
     lines.push('Total: '+money(obj.total));
     if(kind==='FACTURE'){
-      lines.push('Payé: '+money(obj.paid));
-      lines.push('Solde: '+money(obj.total-obj.paid-(Number(obj.laborAdvanceAmount)||0)));
+      lines.push('Payé: '+money(invoiceDisplayPaid(obj)));
+      lines.push('Solde: '+money(invoiceBalance(obj)));
     }
     if(obj.discount>0)lines.push('Rabais: '+money(obj.discount));
   } else {
@@ -2268,7 +2301,7 @@ function printDoc(kind,id,collection){
   if(kind==='FACTURE'){
     title='FACTURE';subtitle='Invoice';
     const sMap={PAID:['PAYÉE','#059669'],PARTIAL:['PARTIELLEMENT PAYÉE','#d97706'],UNPAID:['IMPAYÉE','#dc2626']};
-    const [sl,sc]=sMap[obj.status]||['—','#64748b'];
+    const [sl,sc]=obj.balanceZeroOverride?['PAYÉE','#059669']:(sMap[obj.status]||['—','#64748b']);
     statusLine=`<tr><td style="color:#64748b;padding-right:10px;width:48%">Statut</td><td style="text-align:right;font-weight:600;color:${sc}">${sl}</td></tr>`;
   } else {
     title='PROFORMAT';subtitle='Devis · Quotation';
@@ -2283,10 +2316,11 @@ function printDoc(kind,id,collection){
   
   // BALANCE CALCULATION
   const laborAdv = Number(obj.laborAdvanceAmount) || 0;
-  const bal = obj.total - obj.paid - laborAdv;
+  const bal = invoiceBalance(obj);
 
   const showPaid=(kind==='FACTURE');
-  const lastPay=showPaid?getLastPayment(obj.no):null;
+  const manualDisplayPaid=invoiceDisplayPaid(obj);
+  const lastPay=showPaid?(obj.balanceZeroOverride&&manualDisplayPaid>0?{amount:manualDisplayPaid,date:obj.date}:getLastPayment(obj.no)):null;
   const bankName=(C.bank||'SOLTECH ENERGIE');
   const qrData=buildQrData(obj,kind);
 
@@ -2309,7 +2343,7 @@ function printDoc(kind,id,collection){
         <div style="font-size:11px;line-height:1.45"><strong style="font-size:12.5px;display:block;margin-bottom:1px">${esc(obj.client)}</strong>${obj.clientAddress?esc(obj.clientAddress)+'<br>':''}${obj.clientPhone?'Tél : '+esc(obj.clientPhone)+'<br>':''}${obj.clientEmail?esc(obj.clientEmail):''}</div>
       </div>
       <div><div style="font-size:9.5px;text-transform:uppercase;letter-spacing:.12em;color:#64748b;margin:0 0 5px;font-weight:700">Détails</div>
-        <table style="width:100%;font-size:11px">${dateLines}<tr><td style="color:#64748b;padding-right:10px;width:48%">Vendeur</td><td style="text-align:right;font-weight:600">${esc(obj.vendor)}</td></tr>${statusLine}</table>
+        <table style="width:100%;font-size:11px">${dateLines}<tr><td style="color:#64748b;padding-right:10px;width:48%">Vendeur</td><td style="text-align:right;font-weight:600">${esc(obj.vendor)}</td></tr>${kind==='FACTURE'&&obj.method?`<tr><td style="color:#64748b;padding-right:10px;width:48%">Mode de règlement</td><td style="text-align:right;font-weight:600">${esc(obj.method)}</td></tr>`:''}${kind==='FACTURE'&&obj.paymentReference?`<tr><td style="color:#64748b;padding-right:10px;width:48%">Référence</td><td style="text-align:right;font-weight:600">${esc(obj.paymentReference)}</td></tr>`:''}${statusLine}</table>
       </div>
     </div>
     <table style="width:100%;border-collapse:collapse;margin-bottom:12px">
@@ -2336,8 +2370,11 @@ function printDoc(kind,id,collection){
           ${obj.discount>0?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">Remise</span><span style="font-weight:600;color:#dc2626">− ${money(obj.discount)}</span></div>`:''}
           ${obj.taxRate>0?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">Taxe (${obj.taxRate}%)</span><span style="font-weight:600">${money(obj.taxAmount)}</span></div>`:''}
           <div style="display:flex;justify-content:space-between;padding:7px 0;border-top:2px solid #0f172a;border-bottom:2px solid #0f172a;margin-top:4px;font-size:13.5px"><span style="font-weight:800;text-transform:uppercase">${kind==='PROFORMAT'?'Total proformat':'Total'}</span><span style="color:#c65b20;font-weight:800;font-size:14.5px">${money(obj.total)}<span style="display:block;font-size:9.5px;color:#64748b;font-weight:400">${htg(obj.total,obj.rate||D.rate)}</span></span></div>
-          ${showPaid?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">Versement</span><span style="font-weight:600;color:#059669">${money(obj.paid)}</span></div>
+          ${showPaid?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">Versement</span><span style="font-weight:600;color:#059669">${money(manualDisplayPaid)}</span></div>
           ${lastPay?`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0;background:#f0fdf4"><span style="color:#64748b">Dernier versement (${fmtDate(lastPay.date)})</span><span style="font-weight:600;color:#059669">${money(lastPay.amount)}</span></div>`:''}
+          ${obj.firstInstallmentAmount>0 || obj.firstInstallmentDesc || obj.secondInstallmentAmount>0 || obj.secondInstallmentDesc ? `<div style="margin-top:7px;padding-top:5px;border-top:1px dashed #cbd5e1;font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#64748b">Détail des versements</div>`:''}
+          ${obj.firstInstallmentAmount>0 || obj.firstInstallmentDesc ? `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">${esc(obj.firstInstallmentDesc||'1er versement')}</span><span style="font-weight:600">${money(obj.firstInstallmentAmount||0)}</span></div>`:''}
+          ${obj.secondInstallmentAmount>0 || obj.secondInstallmentDesc ? `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0"><span style="color:#64748b">${esc(obj.secondInstallmentDesc||'2ème versement')}</span><span style="font-weight:600">${money(obj.secondInstallmentAmount||0)}</span></div>`:''}
           ${laborAdv > 0 ? `
             <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #e2e8f0;background:#fff7ed;color:#c65b20">
               <span style="font-weight:700">Avance MO: ${esc(obj.laborAdvanceDesc || 'Main d\'oeuvre')}</span>
@@ -2566,7 +2603,7 @@ function buildThermalHTML(kind, obj, width){
   const isFacture = kind === 'FACTURE';
   const title = isFacture ? 'FACTURE' : 'PROFORMAT';
   const laborAdv = Number(obj.laborAdvanceAmount) || 0;
-  const bal = obj.total - obj.paid - laborAdv;
+  const bal = invoiceBalance(obj);
 
   return `<div class="thermal-receipt ${cls}">
     <div class="t-center t-huge">SOLTECH</div>
@@ -2599,7 +2636,9 @@ function buildThermalHTML(kind, obj, width){
     ${isFacture ? `
       ${line}
       <table>
-        <tr><td>Peye:</td><td class="t-right">${money(obj.paid)}</td></tr>
+        <tr><td>Peye:</td><td class="t-right">${money(invoiceDisplayPaid(obj))}</td></tr>
+        ${obj.firstInstallmentAmount>0 || obj.firstInstallmentDesc ? `<tr><td>${esc(obj.firstInstallmentDesc||'1er versement')}</td><td class="t-right">${money(obj.firstInstallmentAmount||0)}</td></tr>`:''}
+        ${obj.secondInstallmentAmount>0 || obj.secondInstallmentDesc ? `<tr><td>${esc(obj.secondInstallmentDesc||'2ème versement')}</td><td class="t-right">${money(obj.secondInstallmentAmount||0)}</td></tr>`:''}
         ${laborAdv > 0 ? `
           <tr><td colspan="2" style="padding-top:1mm;font-size:.8em;font-style:italic">Avans MO: ${esc(obj.laborAdvanceDesc || '')}</td></tr>
           <tr><td>Montan:</td><td class="t-right">-${money(laborAdv)}</td></tr>
