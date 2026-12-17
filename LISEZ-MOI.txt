@@ -1,0 +1,32 @@
+# SOLTECH — Version corrigée et regroupée
+
+## Structure
+- `index.html` : page principale avec le menu latéral réorganisé.
+- `css/style.css` : styles de l'application.
+- `js/` : modules JavaScript séparés, dont `ventes.js` désormais intégré.
+- `manifest.webmanifest`, `icon-192.png`, `sw.js` : éléments PWA référencés par la page.
+
+## Menu latéral
+- Les libellés sont centrés dans une colonne commune.
+- Les icônes sont rapprochées des libellés et alignées verticalement.
+- Les chevrons des menus déroulants restent à droite.
+- « Tableau de bord » est centré dans son bouton.
+
+## Modules JavaScript inclus
+`admin.js`, `app.js`, `catalogue.js`, `config.js`, `documents.js`,
+`extras.js`, `firebase-loader.js`, `init.js`, `pos.js`, `sync.js`, `ventes.js`.
+
+## Vérifications effectuées
+- Présence de tous les fichiers JavaScript appelés directement par `index.html`.
+- Vérification de syntaxe JavaScript avec `node --check` pour chaque module.
+- Vérification des chemins locaux CSS, JavaScript, manifeste et icône.
+
+## Installation
+Décompresser le dossier et le servir depuis un serveur web local ou un hébergement HTTPS.
+L'application dépend de la configuration Firebase et des règles d'accès du projet.
+Les services externes chargés depuis des CDN nécessitent une connexion Internet.
+
+## À savoir
+Les vérifications statiques ne remplacent pas un test fonctionnel complet dans le navigateur
+avec le véritable projet Firebase, ses utilisateurs, ses règles Firestore et ses données.
+Ne publiez pas de clés privées ou de secrets dans les fichiers du projet.
